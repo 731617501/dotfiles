@@ -1,0 +1,21 @@
+
+font-size = 20
+
+window-padding-x = 15
+window-padding-y = 15
+
+focus-follows-mouse = true
+
+background-opacity = 0.80
+background-opacity-cells = true
+background-blur = true
+
+background = 11111F
+
+macos-window-buttons = hidden
+# macos-titlebar-style = hidden 
+
+# Make the left Option key behave like Alt/Meta inside Ghostty.
+# This lets Neovim receive Option-j / Option-k as <M-j> / <M-k>.
+# The right Option key keeps normal macOS special-character input.
+macos-option-as-alt = left
