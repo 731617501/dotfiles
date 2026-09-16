@@ -1,0 +1,28 @@
+# Emacs package downloads, native compilation, and runtime caches
+.emacs.d/elpa/
+.emacs.d/eln-cache/
+.emacs.d/auto-save-list/
+.emacs.d/tutorial/
+
+# Machine-local Emacs state
+.emacs.d/projects
+.emacs.d/session.*
+.emacs.d/recentf
+.emacs.d/bookmarks
+.emacs.d/places
+.emacs.d/tramp
+.emacs.d/network-security.data
+.emacs.d/url/
+.emacs.d/eshell/history
+.emacs.d/eshell/lastdir
+.emacs.d/transient/
+.emacs.d/package-quickstart.el
+.emacs.d/package-quickstart.elc
+
+# Local backups, auto-save files, lock files, and compiled Lisp
+.emacs.d/init.el.pre-*
+*~
+\#*\#
+.#*
+*.elc
+*.eln

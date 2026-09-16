@@ -1,5 +1,33 @@
 ;;; -*- lexical-binding: t; -*-
 
+;;; ---------- 7. 字号快捷键 ----------
+
+;; Super-minus / Super-plus 调整当前 buffer 的显示字号。
+;; s- 在 Emacs kbd 语法中写成 s--。
+(global-set-key (kbd "s--")
+               (lambda ()
+                 (interactive)
+                 (text-scale-decrease 1)))
+(global-set-key (kbd "s-+")
+               (lambda ()
+                 (interactive)
+                 (text-scale-increase 1)))
+
+
+;;; ---------- 8. 自动换行显示开关 ----------
+
+;; s-w 在当前 buffer 中切换长行的自动折行显示。
+;; 只改变显示方式，不会向文件中插入换行符。
+(defun my/toggle-line-wrap ()
+  "切换当前 buffer 的长行自动折行显示。"
+  (interactive)
+  (setq-local truncate-lines (not truncate-lines))
+  (recenter)
+  (message "长行自动折行: %s" (if truncate-lines "关闭" "开启")))
+
+(global-set-key (kbd "s-w") #'my/toggle-line-wrap)
+
+
 ;; ============================================================
 ;;  wj 的 Emacs 配置文件 (init.el)
 ;;  Emacs 29.3 + Evil (vim 键位) + vterm
@@ -23,9 +51,7 @@
 ;; 中文字体兜底：系统里只有 AR PL UMing/UKai，用 UMing 渲染汉字
 (set-fontset-font t 'han "AR PL UMing CN" nil 'prepend)
 
-;; 深色主题（Emacs 29 自带质量最高的 modus 系列）
-;; 想换浅色就把 modus-vivendi 改成 modus-operandi
-(load-theme 'modus-vivendi t)
+;; Catppuccin 主题在下方“包管理”部分加载。
 
 ;; 隐藏图形界面的工具栏（图标按钮那一排）
 ;; 注: 菜单栏用 M-x menu-bar-mode、滚动条用 M-x scroll-bar-mode 单独控制
@@ -38,9 +64,6 @@
 ;; 高亮当前行（背景色变化，方便定位光标）
 (global-hl-line-mode 1)
 
-;; modus 主题默认的 hl-line 背景太淡，加深一点更醒目
-;; 不想要这个颜色的话删掉下面这行即可
-(set-face-background 'hl-line "#3a4560")
 
 
 ;;; ---------- 2. 包管理 (MELPA) ----------
@@ -50,6 +73,20 @@
 (add-to-list 'package-archives '("melpa" . "https://melpa.org/packages/"))
 (package-initialize)
 
+;; Catppuccin 深色主题；缺少时由 package.el 从 MELPA 自动安装。
+(use-package catppuccin-theme
+  :ensure t
+  :init
+  (setq catppuccin-flavor 'mocha)
+  :config
+  ;; 防止重新执行 init.el 时与已经启用的主题叠加。
+  (mapc #'disable-theme custom-enabled-themes)
+  (load-theme 'catppuccin :no-confirm))
+  (catppuccin-set-color 'base "#11111b" 'mocha)
+  (catppuccin-reload)
+
+;; dired 设置
+(setq dired-listing-switches "-alh")
 
 ;;; ---------- 3. Evil (vim 键位) ----------
 
@@ -124,7 +161,7 @@
   "切换光标居中模式：开启后移动光标时当前行始终位于窗口中央。"
   (interactive)
   (setq my/center-cursor-mode (not my/center-cursor-mode))
-  (if my/center-cursor-mode
+  (if my/center-cursor-mode		;
       (progn
         (add-hook 'post-command-hook #'my/center-cursor--recenter-maybe)
         (message "光标居中模式: 开启"))
@@ -154,7 +191,8 @@
  ;; If you edit it by hand, you could mess it up, so be careful.
  ;; Your init file should contain only one such instance.
  ;; If there is more than one, they won't work right.
- '(package-selected-packages '(vterm restart-emacs evil-escape evil-collection)))
+ '(package-selected-packages
+   '(catppuccin-theme vterm restart-emacs evil-escape evil-collection)))
 (custom-set-faces
  ;; custom-set-faces was added by Custom.
  ;; If you edit it by hand, you could mess it up, so be careful.
