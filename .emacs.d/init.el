@@ -64,7 +64,8 @@
 ;; 高亮当前行（背景色变化，方便定位光标）
 (global-hl-line-mode 1)
 
-
+;; 取消保存时备份文件
+(setq make-backup-files nil)
 
 ;;; ---------- 2. 包管理 (MELPA) ----------
 
@@ -81,13 +82,90 @@
   :config
   ;; 防止重新执行 init.el 时与已经启用的主题叠加。
   (mapc #'disable-theme custom-enabled-themes)
-  (load-theme 'catppuccin :no-confirm))
+  (load-theme 'catppuccin :no-confirm)
+
+  ;; 可选：在 Mocha 的基础上进一步压暗编辑区背景。
+  ;; 取消下一行注释后，再重新加载配置即可生效。
   (catppuccin-set-color 'base "#11111b" 'mocha)
-  (catppuccin-reload)
+  (catppuccin-reload))
 
-;; dired 设置
-(setq dired-listing-switches "-alh")
 
+;;; ---------- 1.1 高对比界面元素 ----------
+
+;; Catppuccin 默认的当前/非当前 tab 和 mode-line 色差较小，
+;; 在深色终端中尤其难以判断焦点。这里单独提高这些区域的对比度。
+(defun my/high-contrast-ui-faces (&rest _)
+  "增强 tab、mode-line 和窗口分隔线的对比度。"
+
+  ;; 顶部 tab 栏的基础背景。
+  (set-face-attribute
+   'tab-bar nil
+   :background "#11111b"
+   :foreground "#7f849c"
+   :box nil)
+
+  ;; 当前 tab：使用醒目的 Catppuccin Green。
+  (set-face-attribute
+   'tab-bar-tab nil
+   :background "#a6e3a1"
+   :foreground "#11111b"
+   :weight 'bold
+   :box '(:line-width (2 . 2) :color "#a6e3a1"))
+
+  ;; 非当前 tab：维持暗色，避免与当前 tab 争夺注意力。
+  (set-face-attribute
+   'tab-bar-tab-inactive nil
+   :background "#202035"
+   :foreground "#7f849c"
+   :weight 'normal
+   :box '(:line-width (2 . 2) :color "#181825"))
+
+  ;; 当前窗口的状态栏：提高亮度并增加绿色边缘。
+  (set-face-attribute
+   'mode-line nil
+   ;;:background "#45475a"
+   ;;:foreground "#cdd6f4"
+   :background "#a6e3a1"
+   :foreground "#11111b"
+   :weight 'bold
+   :box '(:line-width 1 :color "#151525"))
+
+  ;; 非当前窗口的状态栏：主动压暗，突出当前窗口。
+  (set-face-attribute
+   'mode-line-inactive nil
+   :background "#181825"
+   :foreground "#6c7086"
+   :weight 'normal
+   :box '(:line-width 1 :color "#313244"))
+
+  ;; 提高左右窗口分隔线的可见度。
+  (set-face-attribute 'vertical-border nil
+                      :foreground "#45475a")
+  (set-face-attribute 'window-divider nil
+                      :foreground "#45475a"))
+
+;; 以后切换或重新加载主题时，自动恢复上面的高对比设置。
+(add-hook 'enable-theme-functions #'my/high-contrast-ui-faces)
+
+;; 当前主题已经在上方加载，因此这里立即应用一次。
+(my/high-contrast-ui-faces)
+
+;; Markdown配置
+(use-package markdown-mode
+    :ensure t
+    :mode ("\\.md\\'" . markdown-mode)
+    :custom
+    (markdown-header-scaling t))
+
+;; 修改dired排序方式
+(setq dired-listing-switches "-alh --group-directories-first")
+;; 再次进入已有 Dired Buffer 时强制重新读取目录
+(setq dired-auto-revert-buffer t)
+
+;; 目录增加、删除、重命名文件时自动刷新 Dired
+(setq global-auto-revert-non-file-buffers t)
+(setq auto-revert-verbose nil)
+(global-auto-revert-mode 1)
 ;;; ---------- 3. Evil (vim 键位) ----------
 
 ;; 让 evil-collection 使用自己的键位体系（不加这句会键位冲突）
@@ -99,6 +177,29 @@
   (package-install 'evil))
 (require 'evil)
 (evil-mode 1)                  ; 全局开启 vim 键位
+
+;; :q 只关闭当前 buffer，保留窗口并显示之前的 buffer。
+;; :q! 强制丢弃修改；:wq 保存当前 buffer 后再关闭它。
+(evil-define-command my/evil-kill-current-buffer (&optional bang)
+  "关闭当前 buffer，但不删除当前窗口。"
+  :repeat nil
+  (interactive "<!>")
+  (when bang
+    (set-buffer-modified-p nil)
+    (dolist (process (process-list))
+      (when (eq (process-buffer process) (current-buffer))
+        (set-process-query-on-exit-flag process nil))))
+  (kill-current-buffer))
+
+(evil-define-command my/evil-write-and-kill-buffer (file &optional bang)
+  "保存当前 buffer，然后关闭它但保留窗口。"
+  :repeat nil
+  (interactive "<f><!>")
+  (evil-write nil nil nil file bang)
+  (my/evil-kill-current-buffer bang))
+
+(evil-ex-define-cmd "q[uit]" #'my/evil-kill-current-buffer)
+(evil-ex-define-cmd "wq" #'my/evil-write-and-kill-buffer)
 
 ;; evil-collection: 给 dired / vterm / help 等模式也配上 vim 键位
 (unless (package-installed-p 'evil-collection)
@@ -131,13 +232,20 @@
 
 ;; 进入 vterm 时的 buffer 级设置
 (add-hook 'vterm-mode-hook
-          (lambda ()
-            ;; 终端里 jk 是普通按键，不禁用会被 evil-escape 吞掉
-            (setq-local evil-escape-inhibit t)
-            ;; 行号和高亮会干扰终端自己的渲染，在 vterm 里关掉
-            (display-line-numbers-mode -1)
-            (hl-line-mode -1)))
+            (lambda ()
+              ;; vterm 中禁用 evil-escape 的 jk 检测
+              (setq-local evil-escape-inhibit t)
 
+              ;; 真正排除全局当前行高亮
+              (setq-local global-hl-line-mode nil)
+              (global-hl-line-unhighlight)
+              (hl-line-mode -1)
+
+              ;; 关闭行号
+              ;;(display-line-numbers-mode -1)
+
+              ;; 屏蔽补全失败等操作产生的 BEL 闪屏
+              (setq-local ring-bell-function #'ignore)))
 
 ;;; ---------- 5. 光标居中滚动模式 ----------
 
@@ -192,7 +300,7 @@
  ;; Your init file should contain only one such instance.
  ;; If there is more than one, they won't work right.
  '(package-selected-packages
-   '(catppuccin-theme vterm restart-emacs evil-escape evil-collection)))
+   '(markdown-mode catppuccin-theme vterm restart-emacs evil-escape evil-collection)))
 (custom-set-faces
  ;; custom-set-faces was added by Custom.
  ;; If you edit it by hand, you could mess it up, so be careful.
