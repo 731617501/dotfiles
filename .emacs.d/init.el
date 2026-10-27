@@ -1,25 +1,37 @@
-;;; -*- lexical-binding: t; -*-
+;;; init.el --- wj 的 Emacs 配置 -*- lexical-binding: t; -*-
 
-;;; ---------- 7. 字号快捷键 ----------
+;; 当前 macOS 的 Emacs 内置 GCC 会误判系统版本；编译 Lisp / vterm 共用此目标。
+;; Linux 使用自身编译器默认值，不覆盖环境。
+(when (eq system-type 'darwin)
+  (setenv "MACOSX_DEPLOYMENT_TARGET" "15.0"))
 
-;; Super-minus / Super-plus 调整当前 buffer 的显示字号。
-;; s- 在 Emacs kbd 语法中写成 s--。
-(global-set-key (kbd "s--")
-               (lambda ()
-                 (interactive)
-                 (text-scale-decrease 1)))
-(global-set-key (kbd "s-+")
-               (lambda ()
-                 (interactive)
-                 (text-scale-increase 1)))
+(require 'package)
+(require 'package-vc)
+(add-to-list 'package-archives '("melpa" . "https://melpa.org/packages/") t)
+(package-initialize)
+(require 'use-package)
+(setq use-package-always-ensure t)    ;;启用自动启用/安装
 
+;; Customize 自动生成的机器状态留在本机；手写设置统一在下面维护。
+(setq custom-file (expand-file-name "custom.el" user-emacs-directory))
+(load custom-file 'noerror 'nomessage)
 
-;;; ---------- 8. 自动换行显示开关 ----------
+;;; 2. 基本编辑
 
-;; s-w 在当前 buffer 中切换长行的自动折行显示。
-;; 只改变显示方式，不会向文件中插入换行符。
+;; 备份与自动保存集中存放，避免在代码 / dotfiles 目录里留下临时文件。
+(dolist (dir '("backup" "auto-save"))
+  (make-directory (expand-file-name dir user-emacs-directory) t))
+(setq make-backup-files t
+      backup-directory-alist `(("." . ,(expand-file-name "backup/" user-emacs-directory)))
+      auto-save-file-name-transforms
+      `((".*" ,(expand-file-name "auto-save/" user-emacs-directory) t)))
+
+;; s- 表示 Super（macOS 上是 Command）；只改变显示，不改文件内容。
+(global-set-key (kbd "s--") #'text-scale-decrease)
+(global-set-key (kbd "s-+") #'text-scale-increase)
+
 (defun my/toggle-line-wrap ()
-  "切换当前 buffer 的长行自动折行显示。"
+  "切换当前 buffer 的长行折行显示。"
   (interactive)
   (setq-local truncate-lines (not truncate-lines))
   (recenter)
@@ -27,283 +39,251 @@
 
 (global-set-key (kbd "s-w") #'my/toggle-line-wrap)
 
+;;; 3. 字体与外观
 
-;; ============================================================
-;;  wj 的 Emacs 配置文件 (init.el)
-;;  Emacs 29.3 + Evil (vim 键位) + vterm
-;;
-;;  最近整理: 2026-09-08
-;;  模块一览:
-;;    1. 外观: 字体 / 主题 / 相对行号 / 当前行高亮 / 隐藏工具栏
-;;    2. 包管理: MELPA
-;;    3. Evil: vim 键位 + evil-collection + jk 退出插入模式
-;;    4. vterm: 终端增强（窄窗换行 / C-S-v 粘贴 / 禁用 jk 干扰）
-;;    5. 光标居中滚动模式（normal 模式按 Y 切换）
-;;    6. 小工具: restart-emacs 一键重启
-;; ============================================================
+(require 'seq)
 
+;; 按顺序选择已安装的字体；没有匹配时保留 Emacs 默认字体。
+(defvar my/mono-font
+  (seq-find (lambda (f) (and (display-graphic-p) (find-font (font-spec :family f))))
+            '("JetMap Mono" "JetBrains Mono" "Menlo" "DejaVu Sans Mono")))
 
-;;; ---------- 1. 外观设置 ----------
+(when (display-graphic-p)
+  (let ((cjk (seq-find (lambda (f) (find-font (font-spec :family f)))
+                       '("PingFang SC" "Noto Sans CJK SC" "AR PL UMing CN"))))
+    (set-face-attribute 'default nil :height 230)
+    (when my/mono-font
+      (set-face-attribute 'default nil :family my/mono-font)
+      (set-face-attribute 'fixed-pitch nil :family my/mono-font))
+    (when cjk (set-fontset-font t 'han cjk nil 'prepend))))
 
-;; 默认等宽字体（你机器上装的自定义字体 JetMap Mono）
-(set-frame-font "JetMap Mono-13" nil t)
-
-;; 中文字体兜底：系统里只有 AR PL UMing/UKai，用 UMing 渲染汉字
-(set-fontset-font t 'han "AR PL UMing CN" nil 'prepend)
-
-;; Catppuccin 主题在下方“包管理”部分加载。
-
-;; 隐藏图形界面的工具栏（图标按钮那一排）
-;; 注: 菜单栏用 M-x menu-bar-mode、滚动条用 M-x scroll-bar-mode 单独控制
-(tool-bar-mode -1)
-
-;; 相对行号: 当前行上下按"距离几行"显示（vim 的 relativenumber 习惯）
+(when (fboundp 'tool-bar-mode) (tool-bar-mode -1))
 (setq display-line-numbers-type 'relative)
 (global-display-line-numbers-mode 1)
-
-;; 高亮当前行（背景色变化，方便定位光标）
 (global-hl-line-mode 1)
 
-;; 取消保存时备份文件
-(setq make-backup-files nil)
-
-;;; ---------- 2. 包管理 (MELPA) ----------
-
-(require 'package)
-;; MELPA 是社区包源，evil / vterm / evil-collection 都在这里
-(add-to-list 'package-archives '("melpa" . "https://melpa.org/packages/"))
-(package-initialize)
-
-;; Catppuccin 深色主题；缺少时由 package.el 从 MELPA 自动安装。
 (use-package catppuccin-theme
-  :ensure t
-  :init
-  (setq catppuccin-flavor 'mocha)
+  :init (setq catppuccin-flavor 'mocha)
   :config
-  ;; 防止重新执行 init.el 时与已经启用的主题叠加。
-  (mapc #'disable-theme custom-enabled-themes)
   (load-theme 'catppuccin :no-confirm)
-
-  ;; 可选：在 Mocha 的基础上进一步压暗编辑区背景。
-  ;; 取消下一行注释后，再重新加载配置即可生效。
   (catppuccin-set-color 'base "#11111b" 'mocha)
   (catppuccin-reload))
 
+(defun my/apply-ui-faces (&rest _)
+  "切换主题后恢复标签栏、状态栏和分隔线的对比度。"
+  (dolist (spec '((tab-bar :background "#11111b" :foreground "#7f849c" :box nil)
+                  (tab-bar-tab :background "#a6e3a1" :foreground "#11111b" :weight bold)
+                  (tab-bar-tab-inactive :background "#202035" :foreground "#7f849c")
+                  (mode-line :background "#a6e3a1" :foreground "#11111b" :weight bold)
+                  (mode-line-inactive :background "#181825" :foreground "#6c7086")
+                  (vertical-border :foreground "#45475a")
+                  (window-divider :foreground "#45475a")))
+    (apply #'set-face-attribute (car spec) nil (cdr spec))))
 
-;;; ---------- 1.1 高对比界面元素 ----------
+(add-hook 'enable-theme-functions #'my/apply-ui-faces)
+(my/apply-ui-faces)
 
-;; Catppuccin 默认的当前/非当前 tab 和 mode-line 色差较小，
-;; 在深色终端中尤其难以判断焦点。这里单独提高这些区域的对比度。
-(defun my/high-contrast-ui-faces (&rest _)
-  "增强 tab、mode-line 和窗口分隔线的对比度。"
+;;; 4. Evil 与个人键位
 
-  ;; 顶部 tab 栏的基础背景。
-  (set-face-attribute
-   'tab-bar nil
-   :background "#11111b"
-   :foreground "#7f849c"
-   :box nil)
+;; Y 切换自动居中；普通模式 U 重做，visual U 仍转大写；jk 仅在插入模式生效。
+(defun my/recenter-in-evil-normal-state ()
+  (when (and my/center-cursor-mode (evil-normal-state-p)) (recenter)))
 
-  ;; 当前 tab：使用醒目的 Catppuccin Green。
-  (set-face-attribute
-   'tab-bar-tab nil
-   :background "#a6e3a1"
-   :foreground "#11111b"
-   :weight 'bold
-   :box '(:line-width (2 . 2) :color "#a6e3a1"))
+(define-minor-mode my/center-cursor-mode
+  "在 Evil 普通模式移动时保持光标垂直居中。"
+  :global t
+  (funcall (if my/center-cursor-mode #'add-hook #'remove-hook)
+           'post-command-hook #'my/recenter-in-evil-normal-state))
 
-  ;; 非当前 tab：维持暗色，避免与当前 tab 争夺注意力。
-  (set-face-attribute
-   'tab-bar-tab-inactive nil
-   :background "#202035"
-   :foreground "#7f849c"
-   :weight 'normal
-   :box '(:line-width (2 . 2) :color "#181825"))
-
-  ;; 当前窗口的状态栏：提高亮度并增加绿色边缘。
-  (set-face-attribute
-   'mode-line nil
-   ;;:background "#45475a"
-   ;;:foreground "#cdd6f4"
-   :background "#a6e3a1"
-   :foreground "#11111b"
-   :weight 'bold
-   :box '(:line-width 1 :color "#151525"))
-
-  ;; 非当前窗口的状态栏：主动压暗，突出当前窗口。
-  (set-face-attribute
-   'mode-line-inactive nil
-   :background "#181825"
-   :foreground "#6c7086"
-   :weight 'normal
-   :box '(:line-width 1 :color "#313244"))
-
-  ;; 提高左右窗口分隔线的可见度。
-  (set-face-attribute 'vertical-border nil
-                      :foreground "#45475a")
-  (set-face-attribute 'window-divider nil
-                      :foreground "#45475a"))
-
-;; 以后切换或重新加载主题时，自动恢复上面的高对比设置。
-(add-hook 'enable-theme-functions #'my/high-contrast-ui-faces)
-
-;; 当前主题已经在上方加载，因此这里立即应用一次。
-(my/high-contrast-ui-faces)
-
-;; Markdown配置
-(use-package markdown-mode
-    :ensure t
-    :mode ("\\.md\\'" . markdown-mode)
-    :custom
-    (markdown-header-scaling t))
-
-;; 修改dired排序方式
-(setq dired-listing-switches "-alh --group-directories-first")
-;; 再次进入已有 Dired Buffer 时强制重新读取目录
-(setq dired-auto-revert-buffer t)
-
-;; 目录增加、删除、重命名文件时自动刷新 Dired
-(setq global-auto-revert-non-file-buffers t)
-(setq auto-revert-verbose nil)
-(global-auto-revert-mode 1)
-;;; ---------- 3. Evil (vim 键位) ----------
-
-;; 让 evil-collection 使用自己的键位体系（不加这句会键位冲突）
-(setq evil-want-keybinding nil)
-
-;; evil 本体：首次运行自动从 MELPA 安装
-(unless (package-installed-p 'evil)
-  (package-refresh-contents)
-  (package-install 'evil))
-(require 'evil)
-(evil-mode 1)                  ; 全局开启 vim 键位
-
-;; :q 只关闭当前 buffer，保留窗口并显示之前的 buffer。
-;; :q! 强制丢弃修改；:wq 保存当前 buffer 后再关闭它。
-(evil-define-command my/evil-kill-current-buffer (&optional bang)
-  "关闭当前 buffer，但不删除当前窗口。"
-  :repeat nil
-  (interactive "<!>")
-  (when bang
-    (set-buffer-modified-p nil)
-    (dolist (process (process-list))
-      (when (eq (process-buffer process) (current-buffer))
-        (set-process-query-on-exit-flag process nil))))
-  (kill-current-buffer))
-
-(evil-define-command my/evil-write-and-kill-buffer (file &optional bang)
-  "保存当前 buffer，然后关闭它但保留窗口。"
-  :repeat nil
-  (interactive "<f><!>")
-  (evil-write nil nil nil file bang)
-  (my/evil-kill-current-buffer bang))
-
-(evil-ex-define-cmd "q[uit]" #'my/evil-kill-current-buffer)
-(evil-ex-define-cmd "wq" #'my/evil-write-and-kill-buffer)
-
-;; evil-collection: 给 dired / vterm / help 等模式也配上 vim 键位
-(unless (package-installed-p 'evil-collection)
-  (package-refresh-contents)
-  (package-install 'evil-collection))
-(evil-collection-init)
-
-;; jk 退出插入模式（代替 ESC，evil-escape 提供）
-;; 注意: vterm 里已禁用，见下方 vterm 段落
-(setq evil-escape-unordered-keys nil)
-(use-package evil-escape
-  :ensure t
+(use-package evil
+  :init (setq evil-want-keybinding nil)
+  ;; 使用 Emacs 内置 undo/redo；C-r 和 U 都能重做。
+  :custom (evil-undo-system 'undo-redo)
   :config
-  (evil-escape-mode 1)
-  (setq-default evil-escape-key-sequence "jk")
-  (setq-default evil-escape-delay 0.3))   ; j 和 k 间隔超过 0.3 秒就不算退出
+  (evil-mode 1)
+  ;; 只改普通模式的 U，不覆盖 visual 模式的转大写。
+  (define-key evil-normal-state-map (kbd "U") #'evil-redo)
+  (define-key evil-normal-state-map (kbd "Y") #'my/center-cursor-mode)
 
+  ;; :q / :q! / :wq 关闭 buffer 而不删除窗口；! 丢弃修改。
+  (evil-define-command my/evil-kill-buffer (&optional bang)
+    "关闭当前 buffer；BANG 非 nil 时丢弃修改。"
+    :repeat nil
+    (interactive "<!>")
+    (when bang
+      (set-buffer-modified-p nil)
+      (when-let* ((process (get-buffer-process (current-buffer))))
+        (set-process-query-on-exit-flag process nil)))
+    (kill-current-buffer))
 
-;;; ---------- 4. vterm 终端增强 ----------
+  (evil-define-command my/evil-write-and-kill (file &optional bang)
+    "保存到 FILE 后关闭当前 buffer。"
+    :repeat nil
+    (interactive "<f><!>")
+    (evil-write nil nil nil file bang)
+    (my/evil-kill-buffer bang))
+
+  (evil-ex-define-cmd "q[uit]" #'my/evil-kill-buffer)
+  (evil-ex-define-cmd "wq" #'my/evil-write-and-kill))
+
+(use-package evil-collection
+  :after evil
+  :config (evil-collection-init))
+
+(use-package evil-escape
+  :custom
+  (evil-escape-key-sequence "jk")
+  (evil-escape-delay 0.3)
+  (evil-escape-unordered-key-sequence nil)
+  ;; visual 模式下的 j/k 保持移动和选区，不退出。
+  (evil-escape-inhibit-functions '((lambda () (not (evil-insert-state-p)))))
+  :config (evil-escape-mode 1))
+
+;;; 5. vterm 终端
+
+;; C-u M-x vterm 新建终端；C-S-v 粘贴。终端中不把 jk 当作退出键。
+(defun my/vterm-setup ()
+  (setq-local evil-escape-inhibit t ring-bell-function #'ignore)
+  ;; 排除全局高亮，否则切换窗口后仍可能重新出现。
+  (setq-local global-hl-line-mode nil)
+  (global-hl-line-unhighlight)
+  (display-line-numbers-mode -1)
+  (hl-line-mode -1))
 
 (use-package vterm
-  :ensure t
+  :commands (vterm vterm-other-window)
+  :init
+  (when (eq system-type 'darwin)
+    (setq vterm-module-cmake-args "-DCMAKE_OSX_DEPLOYMENT_TARGET=15.0"))
+  :hook (vterm-mode . my/vterm-setup)
+  :custom
+  (vterm-min-window-width 20)
+  (vterm-copy-mode-remove-fake-newlines t)
+  :config (define-key vterm-mode-map (kbd "C-S-v") #'vterm-yank))
+
+;;; 6. 文件浏览与工具
+
+;; Linux 的 ls 支持 GNU 参数；macOS 优先用 gls，没有则用系统 ls。
+(use-package dired
+  :ensure nil
   :config
-  ;; 允许窗口窄于 80 列时仍正常换行，而不是截断
-  (setq vterm-min-window-width 20)
-  ;; copy 模式下去掉假换行，长行自动换行、复制也干净
-  (setq vterm-copy-mode-remove-fake-newlines t)
-  ;; C-S-v 粘贴（默认会被 vterm 原样发给终端程序，这里改成粘贴命令）
-  (define-key vterm-mode-map (kbd "C-S-v") #'vterm-yank))
+  (let ((gnu-ls (if (eq system-type 'darwin)
+                    (executable-find "gls")
+                  (executable-find "ls"))))
+    (setq dired-use-ls-dired (and gnu-ls t)
+          dired-listing-switches (if gnu-ls "-alh --group-directories-first" "-alh"))
+    (when gnu-ls (setq insert-directory-program gnu-ls)))
+  (setq dired-auto-revert-buffer t))
 
-;; 进入 vterm 时的 buffer 级设置
-(add-hook 'vterm-mode-hook
+(use-package autorevert
+  :ensure nil
+  :custom
+  (global-auto-revert-non-file-buffers t)
+  (auto-revert-remote-files t)
+  (auto-revert-verbose nil)
+  :config
+  (global-auto-revert-mode 1)
+  (add-hook 'dired-mode-hook
             (lambda ()
-              ;; vterm 中禁用 evil-escape 的 jk 检测
-              (setq-local evil-escape-inhibit t)
+              (when (file-remote-p default-directory)
+                (setq-local auto-revert-use-notify nil))
+              (auto-revert-mode 1))))
 
-              ;; 真正排除全局当前行高亮
-              (setq-local global-hl-line-mode nil)
-              (global-hl-line-unhighlight)
-              (hl-line-mode -1)
+(use-package restart-emacs :commands restart-emacs)
 
-              ;; 关闭行号
-              ;;(display-line-numbers-mode -1)
+;;; 7. Markdown 阅读与编辑
 
-              ;; 屏蔽补全失败等操作产生的 BEL 闪屏
-              (setq-local ring-bell-function #'ignore)))
+(require 'cl-lib)
 
-;;; ---------- 5. 光标居中滚动模式 ----------
+(use-package visual-fill-column
+  :custom
+  (visual-fill-column-width 92)
+  (visual-fill-column-center-text t))
 
-;; 开启后: 在 normal 模式下每次移动光标，都会自动把光标所在行
-;; 滚到屏幕正中央——效果相当于 vim 里每次按 j/k 后自动补一个 zz
-;;
-;; 用法: normal 模式下按大写 Y 切换开关（会覆盖 evil 默认的
-;;       "Y = 复制整行"，需要复制整行时仍可用 yy）
+(defun my/markdown-setup ()
+  "正文居中、自动折行，隐藏行号。"
+  (visual-line-mode 1)
+  (visual-fill-column-mode 1)
+  (variable-pitch-mode 1)
+  (display-line-numbers-mode -1)
+  (setq-local line-spacing 0.16))
 
-(defvar my/center-cursor-mode nil
-  "非 nil 表示光标居中模式开启。")
+;; 根据 Emacs 版本分支，而不是按系统：Linux 升级后也能直接使用增强版。
+(if (version< emacs-version "31.1")
+    ;; 29.3 / 30：不需要解析器；保留居中、自动折行和标题缩放。
+    (use-package markdown-mode
+      :mode ("\\.md\\'" . markdown-mode)
+      :hook (markdown-mode . my/markdown-setup)
+      :custom (markdown-header-scaling t))
+  ;; 31.1+：保留现有的源码显隐、表格排版和行内代码留白。
+  (progn
+    ;; 这一处 advice 依赖内置 Markdown 的私有函数；升级后若留白异常，从这里调整。
+    (defun my/markdown-code-padding (node _override _start _limit &rest _)
+      "给隐藏的行内代码反引号保留两侧 8 像素间距。"
+      (when (equal (treesit-node-type node) "code_span_delimiter")
+        (let ((beg (treesit-node-start node)) (end (treesit-node-end node)))
+          (with-silent-modifications
+            (if (eq (get-text-property beg 'invisible) 'markdown-ts--markup)
+                (add-text-properties
+                 beg end '(invisible nil display (space :width (8))
+                                     face markdown-ts-code-span))
+              (remove-text-properties beg end '(display nil)))))))
 
-(defun my/center-cursor--recenter-maybe ()
-  "居中模式的内部钩子：normal 状态下把当前行滚到屏幕中央。"
-  (when (and my/center-cursor-mode
-             (bound-and-true-p evil-mode)
-             (evil-normal-state-p))
-    (recenter)))
+    (defun my/markdown-faces (&rest _)
+      "切换主题后恢复 Markdown 标题和代码字体。"
+      (cl-mapc (lambda (face height)
+                 (set-face-attribute face nil :height height :weight 'normal))
+               '(markdown-ts-heading-1 markdown-ts-heading-2 markdown-ts-heading-3
+                 markdown-ts-heading-4 markdown-ts-heading-5 markdown-ts-heading-6)
+               '(1.80 1.55 1.35 1.20 1.10 1.05))
+      (set-face-attribute 'markdown-ts-code-span nil
+                          :background "#202035" :box nil)
+      (when my/mono-font
+        (dolist (face '(markdown-ts-code-block markdown-ts-code-block-markup-hidden
+                       markdown-ts-in-code-block markdown-ts-indented-code-block))
+          (set-face-attribute face nil :family my/mono-font
+                              :background "#181825" :extend t))
+        (set-face-attribute 'markdown-ts-table nil :family my/mono-font)
+        (set-face-attribute 'markdown-ts-code-span nil :family my/mono-font)))
 
-(defun my/center-cursor-toggle ()
-  "切换光标居中模式：开启后移动光标时当前行始终位于窗口中央。"
-  (interactive)
-  (setq my/center-cursor-mode (not my/center-cursor-mode))
-  (if my/center-cursor-mode		;
-      (progn
-        (add-hook 'post-command-hook #'my/center-cursor--recenter-maybe)
-        (message "光标居中模式: 开启"))
-    (remove-hook 'post-command-hook #'my/center-cursor--recenter-maybe)
-    (message "光标居中模式: 关闭")))
+    ;; 解析器是平台二进制，换机器后用文件头注明的命令安装，不从旧机器复制。
+    (use-package markdown-ts-mode
+      :ensure nil
+      :mode ("\\.md\\'" . markdown-ts-mode)
+      :hook (markdown-ts-mode . my/markdown-setup)
+      :custom (markdown-ts-inline-images t)
+      :config
+      (advice-add 'markdown-ts--fontify-delimiter
+                  :after #'my/markdown-code-padding)
+      (add-hook 'enable-theme-functions #'my/markdown-faces)
+      (my/markdown-faces))
 
-;; 把 normal 模式的大写 Y 绑到居中模式开关
-;; （若想让 insert 模式移动也居中，把下面的 evil-normal-state-map
-;;   换成 evil-insert-state-map 并加上 (evil-insert-state-p) 判断）
-(define-key evil-normal-state-map (kbd "Y") #'my/center-cursor-toggle)
+    ;; 源码包用内置 package-vc-install，避免使用 Emacs 30 才有的 :vc 关键字。
+    (use-package markdown-table-wrap
+      :ensure nil
+      :init
+      (unless (package-installed-p 'markdown-table-wrap)
+        (package-vc-install '(markdown-table-wrap :url "https://github.com/dnouri/markdown-table-wrap")))
+      :defer t)
 
+    (use-package markdown-ts-appear
+      :ensure nil
+      :init
+      (unless (package-installed-p 'markdown-ts-appear)
+        (package-vc-install '(markdown-ts-appear :url "https://github.com/Thysrael/markdown-ts-appear")))
+      :after markdown-ts-mode
+      :custom
+      (markdown-ts-appear-code-fence-style 'raw)
+      :hook (markdown-ts-mode . markdown-ts-appear-mode))))
 
-;;; ---------- 6. 小工具 ----------
+;;; 8. 编程语言
 
-;; M-x restart-emacs 一键重启（改了配置后不用手动退出重开）
-(use-package restart-emacs
-  :ensure t
-  :commands (restart-emacs))
+;; 添加语言包时放在这里；独立功能各用一个 use-package。
+(use-package simpc-mode
+  :ensure nil
+  :init
+  (unless (package-installed-p 'simpc-mode)
+    (package-vc-install '(simpc-mode :url "https://github.com/rexim/simpc-mode")))
+  :mode ("\\.[hc]\\(pp\\)?\\'" . simpc-mode))
 
-
-;; ============================================================
-;; 以下两个 custom-* 块是 Emacs 的 Customize 功能自动生成的，
-;; 手动改容易出问题，一般不要动
-;; ============================================================
-(custom-set-variables
- ;; custom-set-variables was added by Custom.
- ;; If you edit it by hand, you could mess it up, so be careful.
- ;; Your init file should contain only one such instance.
- ;; If there is more than one, they won't work right.
- '(package-selected-packages
-   '(markdown-mode catppuccin-theme vterm restart-emacs evil-escape evil-collection)))
-(custom-set-faces
- ;; custom-set-faces was added by Custom.
- ;; If you edit it by hand, you could mess it up, so be careful.
- ;; Your init file should contain only one such instance.
- ;; If there is more than one, they won't work right.
- )
+;;; init.el ends here
