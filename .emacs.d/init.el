@@ -62,6 +62,12 @@
 (global-display-line-numbers-mode 1)
 (global-hl-line-mode 1)
 
+(use-package ghostel
+  :ensure t)
+
+(use-package magit
+  :ensure t)
+
 (use-package catppuccin-theme
   :init (setq catppuccin-flavor 'mocha)
   :config
@@ -191,92 +197,7 @@
 
 (use-package restart-emacs :commands restart-emacs)
 
-;;; 7. Markdown 阅读与编辑
-
-(require 'cl-lib)
-
-(use-package visual-fill-column
-  :custom
-  (visual-fill-column-width 92)
-  (visual-fill-column-center-text t))
-
-(defun my/markdown-setup ()
-  "正文居中、自动折行，隐藏行号。"
-  (visual-line-mode 1)
-  (visual-fill-column-mode 1)
-  (variable-pitch-mode 1)
-  (display-line-numbers-mode -1)
-  (setq-local line-spacing 0.16))
-
-;; 根据 Emacs 版本分支，而不是按系统：Linux 升级后也能直接使用增强版。
-(if (version< emacs-version "31.1")
-    ;; 29.3 / 30：不需要解析器；保留居中、自动折行和标题缩放。
-    (use-package markdown-mode
-      :mode ("\\.md\\'" . markdown-mode)
-      :hook (markdown-mode . my/markdown-setup)
-      :custom (markdown-header-scaling t))
-  ;; 31.1+：保留现有的源码显隐、表格排版和行内代码留白。
-  (progn
-    ;; 这一处 advice 依赖内置 Markdown 的私有函数；升级后若留白异常，从这里调整。
-    (defun my/markdown-code-padding (node _override _start _limit &rest _)
-      "给隐藏的行内代码反引号保留两侧 8 像素间距。"
-      (when (equal (treesit-node-type node) "code_span_delimiter")
-        (let ((beg (treesit-node-start node)) (end (treesit-node-end node)))
-          (with-silent-modifications
-            (if (eq (get-text-property beg 'invisible) 'markdown-ts--markup)
-                (add-text-properties
-                 beg end '(invisible nil display (space :width (8))
-                                     face markdown-ts-code-span))
-              (remove-text-properties beg end '(display nil)))))))
-
-    (defun my/markdown-faces (&rest _)
-      "切换主题后恢复 Markdown 标题和代码字体。"
-      (cl-mapc (lambda (face height)
-                 (set-face-attribute face nil :height height :weight 'normal))
-               '(markdown-ts-heading-1 markdown-ts-heading-2 markdown-ts-heading-3
-                 markdown-ts-heading-4 markdown-ts-heading-5 markdown-ts-heading-6)
-               '(1.80 1.55 1.35 1.20 1.10 1.05))
-      (set-face-attribute 'markdown-ts-code-span nil
-                          :background "#202035" :box nil)
-      (when my/mono-font
-        (dolist (face '(markdown-ts-code-block markdown-ts-code-block-markup-hidden
-                       markdown-ts-in-code-block markdown-ts-indented-code-block))
-          (set-face-attribute face nil :family my/mono-font
-                              :background "#181825" :extend t))
-        (set-face-attribute 'markdown-ts-table nil :family my/mono-font)
-        (set-face-attribute 'markdown-ts-code-span nil :family my/mono-font)))
-
-    ;; 解析器是平台二进制，换机器后用文件头注明的命令安装，不从旧机器复制。
-    (use-package markdown-ts-mode
-      :ensure nil
-      :mode ("\\.md\\'" . markdown-ts-mode)
-      :hook (markdown-ts-mode . my/markdown-setup)
-      :custom (markdown-ts-inline-images t)
-      :config
-      (advice-add 'markdown-ts--fontify-delimiter
-                  :after #'my/markdown-code-padding)
-      (add-hook 'enable-theme-functions #'my/markdown-faces)
-      (my/markdown-faces))
-
-    ;; 源码包用内置 package-vc-install，避免使用 Emacs 30 才有的 :vc 关键字。
-    (use-package markdown-table-wrap
-      :ensure nil
-      :init
-      (unless (package-installed-p 'markdown-table-wrap)
-        (package-vc-install '(markdown-table-wrap :url "https://github.com/dnouri/markdown-table-wrap")))
-      :defer t)
-
-    (use-package markdown-ts-appear
-      :ensure nil
-      :init
-      (unless (package-installed-p 'markdown-ts-appear)
-        (package-vc-install '(markdown-ts-appear :url "https://github.com/Thysrael/markdown-ts-appear")))
-      :after markdown-ts-mode
-      :custom
-      (markdown-ts-appear-code-fence-style 'raw)
-      :hook (markdown-ts-mode . markdown-ts-appear-mode))))
-
-;;; 8. 编程语言
+;;; 7. 编程语言
 
 ;; 添加语言包时放在这里；独立功能各用一个 use-package。
 (use-package simpc-mode
